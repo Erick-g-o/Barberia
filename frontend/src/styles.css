@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+/* Identidad visual: Barbería Premium (Carbón profundo, Cobre bruñido y Marfil cálido) */
+@theme {
+  --color-carbon-950: #0b0b0d;
+  --color-carbon-900: #131317;
+  --color-carbon-850: #19191f;
+  --color-carbon-800: #222229;
+  --color-carbon-700: #31313b;
+  --color-copper-600: #9a5d24;
+  --color-copper-500: #b87333;
+  --color-copper-400: #d49150;
+  --color-copper-300: #e5b27d;
+  --color-ivory-100: #f6f2ea;
+  --color-ivory-200: #e5dfd3;
+  --color-ivory-400: #a8a298;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Playfair Display", Georgia, serif;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  input, select, textarea {
+    color-scheme: dark;
+    font-size: max(1rem, 1em);
+  }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background: rgba(6, 6, 8, 0.78);
+    backdrop-filter: blur(4px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-enter {
+  animation: fadeSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-enter {
+    animation: none;
+  }
+}

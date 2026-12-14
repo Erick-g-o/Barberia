@@ -1,0 +1,221 @@
+// Esquema Prisma - Fase 2 (ver DATABASE.md y ARCHITECTURE.md).
+// Las restricciones de exclusión (anti-solapamiento) se agregan en una migración SQL manual.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  BARBER
+}
+
+enum AppointmentStatus {
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum AppointmentSource {
+  PUBLIC
+  STAFF
+}
+
+enum TimeBlockType {
+  BREAK
+  PERSONAL
+  DAY_OFF
+  VACATION
+  ABSENCE
+}
+
+enum NotificationType {
+  CONFIRMATION
+  REMINDER_24H
+  REMINDER_1H
+  MODIFICATION
+  CANCELLATION
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id            String         @id @default(uuid()) @db.Uuid
+  email         String         @unique
+  passwordHash  String
+  role          Role
+  isActive      Boolean        @default(true)
+  lastLoginAt   DateTime?      @db.Timestamptz
+  createdAt     DateTime       @default(now()) @db.Timestamptz
+  updatedAt     DateTime       @updatedAt @db.Timestamptz
+  barber        Barber?
+  refreshTokens RefreshToken[]
+  auditLogs     AuditLog[]
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz
+  revokedAt DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Barber {
+  id               String            @id @default(uuid()) @db.Uuid
+  userId           String            @unique @db.Uuid
+  displayName      String
+  phone            String?
+  photoUrl         String?
+  isActive         Boolean           @default(true)
+  createdAt        DateTime          @default(now()) @db.Timestamptz
+  updatedAt        DateTime          @updatedAt @db.Timestamptz
+  user             User              @relation(fields: [userId], references: [id])
+  workingSchedules WorkingSchedule[]
+  timeBlocks       TimeBlock[]
+  appointments     Appointment[]
+}
+
+model Client {
+  id                 String        @id @default(uuid()) @db.Uuid
+  firstName          String
+  lastName           String
+  phone              String        @unique
+  email              String
+  dataConsentAt      DateTime      @db.Timestamptz
+  dataConsentVersion String
+  anonymizedAt       DateTime?     @db.Timestamptz
+  createdAt          DateTime      @default(now()) @db.Timestamptz
+  updatedAt          DateTime      @updatedAt @db.Timestamptz
+  appointments       Appointment[]
+}
+
+model Service {
+  id              String        @id @default(uuid()) @db.Uuid
+  name            String
+  category        String        @default("CORTE")
+  durationMinutes Int
+  price           Decimal?      @db.Decimal(10, 2)
+  isActive        Boolean       @default(true)
+  createdAt       DateTime      @default(now()) @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @db.Timestamptz
+  appointments    Appointment[]
+}
+
+model ShopSettings {
+  id                Int      @id @default(1)
+  openTime          String   @default("08:00")
+  closeTime         String   @default("19:00")
+  slotStepMinutes   Int      @default(30)
+  timezone          String   @default("America/Bogota")
+  minAdvanceMinutes Int      @default(60)
+  maxAdvanceDays    Int      @default(60)
+  clientCancelHours Int      @default(2)
+  updatedAt         DateTime @updatedAt @db.Timestamptz
+}
+
+model WorkingSchedule {
+  id         String  @id @default(uuid()) @db.Uuid
+  barberId   String  @db.Uuid
+  weekday    Int // 0 = domingo ... 6 = sábado
+  startTime  String
+  endTime    String
+  breakStart String? // descanso recurrente (ej. almuerzo), formato HH:mm
+  breakEnd   String?
+  isWorking  Boolean @default(true)
+  barber     Barber  @relation(fields: [barberId], references: [id], onDelete: Cascade)
+
+  @@unique([barberId, weekday])
+}
+
+model TimeBlock {
+  id        String        @id @default(uuid()) @db.Uuid
+  barberId  String        @db.Uuid
+  type      TimeBlockType
+  startsAt  DateTime      @db.Timestamptz
+  endsAt    DateTime      @db.Timestamptz
+  reason    String?
+  createdAt DateTime      @default(now()) @db.Timestamptz
+  barber    Barber        @relation(fields: [barberId], references: [id], onDelete: Cascade)
+
+  @@index([barberId, startsAt])
+}
+
+model Appointment {
+  id               String            @id @default(uuid()) @db.Uuid
+  clientId         String            @db.Uuid
+  barberId         String            @db.Uuid
+  serviceId        String            @db.Uuid
+  startsAt         DateTime          @db.Timestamptz
+  endsAt           DateTime          @db.Timestamptz
+  status           AppointmentStatus @default(CONFIRMED)
+  durationSnapshot Int
+  priceSnapshot    Decimal?          @db.Decimal(10, 2)
+  publicTokenHash  String            @unique
+  source           AppointmentSource
+  cancelReason     String?
+  createdAt        DateTime          @default(now()) @db.Timestamptz
+  updatedAt        DateTime          @updatedAt @db.Timestamptz
+  client           Client            @relation(fields: [clientId], references: [id])
+  barber           Barber            @relation(fields: [barberId], references: [id])
+  service          Service           @relation(fields: [serviceId], references: [id])
+  notifications    Notification[]
+
+  @@index([barberId, startsAt])
+  @@index([clientId])
+  @@index([status, startsAt])
+}
+
+model Notification {
+  id                String             @id @default(uuid()) @db.Uuid
+  appointmentId     String             @db.Uuid
+  type              NotificationType
+  channel           String             @default("WHATSAPP")
+  scheduledFor      DateTime           @db.Timestamptz
+  status            NotificationStatus @default(PENDING)
+  attempts          Int                @default(0)
+  lastError         String?
+  providerMessageId String?
+  nextRetryAt       DateTime?          @db.Timestamptz
+  sentAt            DateTime?          @db.Timestamptz
+  createdAt         DateTime           @default(now()) @db.Timestamptz
+  appointment       Appointment        @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([status, scheduledFor])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String?
+  clientId    String?  @db.Uuid
+  barberId    String?  @db.Uuid
+  reason      String
+  before      Json?
+  after       Json?
+  ip          String?
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  actor       User?    @relation(fields: [actorUserId], references: [id])
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([barberId])
+  @@index([clientId])
+}

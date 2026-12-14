@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.angular/
+.env
+.env.*
+!.env.example
+*.log
+coverage/
+backups/
+.tools/
+*.dump
+.DS_Store

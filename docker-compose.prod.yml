@@ -1,0 +1,79 @@
+# Despliegue de producción Full Stack (PostgreSQL aislado + NestJS no-root + Nginx no-root)
+# Uso: docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: barberia_prod_db
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Defina POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-barberia}
+      TZ: UTC
+    volumes:
+      - barberia_prod_pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB:-barberia}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: barberia_prod_api
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      TRUST_PROXY: "true"
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-barberia}?schema=public
+      CORS_ORIGIN: ${PUBLIC_BASE_URL},http://localhost:${WEB_PORT:-8080}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+      TZ_SHOP: ${TZ_SHOP:-America/Bogota}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Defina JWT_ACCESS_SECRET (>=32 caracteres)}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Defina JWT_REFRESH_SECRET (>=32 caracteres)}
+      JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS:-7}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-false}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v21.0}
+      WHATSAPP_TEMPLATE_CONFIRMATION: ${WHATSAPP_TEMPLATE_CONFIRMATION:-}
+      WHATSAPP_TEMPLATE_REMINDER_24H: ${WHATSAPP_TEMPLATE_REMINDER_24H:-}
+      WHATSAPP_TEMPLATE_REMINDER_1H: ${WHATSAPP_TEMPLATE_REMINDER_1H:-}
+      WHATSAPP_TEMPLATE_MODIFICATION: ${WHATSAPP_TEMPLATE_MODIFICATION:-}
+      WHATSAPP_TEMPLATE_CANCELLATION: ${WHATSAPP_TEMPLATE_CANCELLATION:-}
+    networks:
+      - internal
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: barberia_prod_web
+    restart: always
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      # Se expone en 127.0.0.1:8080 para colocar delante Caddy / Nginx / Cloudflare Tunnel con TLS (HTTPS)
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  barberia_prod_pgdata:
